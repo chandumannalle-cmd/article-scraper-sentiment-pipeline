@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-Blackcoffer Insights - Data Extraction & Text Analytics
+Article Scraper & Sentiment Pipeline
 =======================================================
 
-End-to-end solution for the Blackcoffer test assignment.
+End-to-end pipeline for web article scraping and NLP/text analysis.
 
 What this script does
 ---------------------
-1. Reads the article sitemap of https://insights.blackcoffer.com/
+1. Reads the article sitemap of https://insights.article-pipeline.com/
 2. Writes URL_ID / URL rows to Input.xlsx (default: 600 articles)
 3. Downloads each article and saves only the article title + article body
    to articles/<URL_ID>.txt
@@ -64,7 +64,7 @@ ARTICLES_DIR = BASE_DIR / "articles"
 STOPWORDS_DIR = BASE_DIR / "StopWords"
 DICTIONARY_DIR = BASE_DIR / "MasterDictionary"
 
-SITE_BASE = "https://insights.blackcoffer.com"
+SITE_BASE = "https://insights.article-pipeline.com"
 SITEMAP_INDEX = f"{SITE_BASE}/sitemap_index.xml"
 
 DEFAULT_LIMIT = 600
@@ -126,7 +126,7 @@ PRONOUN_LIST_MARKER_RE = re.compile(
 )
 VOWELS = set("aeiou")
 
-LOGGER = logging.getLogger("blackcoffer")
+LOGGER = logging.getLogger("article-pipeline")
 
 
 # ---------------------------------------------------------------------------
@@ -172,7 +172,7 @@ def ensure_supplied_assets() -> None:
     """
     Make sure StopWords/ and MasterDictionary/ are available.
 
-    The assignment ships them as zip files, so we extract them automatically
+    The project ships them as zip files, so we extract them automatically
     when the folders are missing. This keeps the script runnable from a fresh
     copy of the project.
     """
@@ -350,7 +350,7 @@ def fetch_sitemap_urls() -> list[str]:
         for raw_url in locations:
             url = raw_url.strip()
             parsed = urlparse(url)
-            if parsed.netloc.lower() not in {"insights.blackcoffer.com", "www.insights.blackcoffer.com"}:
+            if parsed.netloc.lower() not in {"insights.article-pipeline.com", "www.insights.article-pipeline.com"}:
                 continue
             if url in seen:
                 continue
@@ -455,7 +455,7 @@ def extract_article(html: str) -> tuple[str, str] | None:
         title = normalize_text(title_element.get_text(" ", strip=True))
     if not title and soup.title is not None:
         page_title = normalize_text(soup.title.get_text(" ", strip=True))
-        title = re.sub(r"\s*[-|]\s*Blackcoffer.*$", "", page_title, flags=re.IGNORECASE).strip()
+        title = re.sub(r"\s*[-|]\s*ArticlePipeline.*$", "", page_title, flags=re.IGNORECASE).strip()
 
     body = normalize_text(content_element.get_text("\n", strip=True))
 
@@ -913,7 +913,7 @@ def empty_metrics() -> dict[str, Any]:
 
 def build_argument_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Extract Blackcoffer Insights articles and compute text analytics.",
+        description="Extract ArticlePipeline Insights articles and compute text analytics.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     parser.add_argument(
@@ -972,7 +972,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     limit = args.limit if args.limit > 0 else DEFAULT_LIMIT
 
     start_time = time.time()
-    LOGGER.info("Starting Blackcoffer extraction and text analysis")
+    LOGGER.info("Starting ArticlePipeline extraction and text analysis")
 
     try:
         ensure_supplied_assets()

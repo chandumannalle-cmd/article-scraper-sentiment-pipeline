@@ -1,283 +1,210 @@
-# Blackcoffer Insights — Data Extraction & Text Analytics
+# Article Scraper & Sentiment Pipeline
 
-An end-to-end Python solution for the Blackcoffer test assignment.
+An end-to-end Python pipeline that scrapes web articles, extracts clean article text, and computes lexicon-based sentiment and readability metrics. The project reads a list of article URLs, saves each article as a plain-text file (title + body only), analyzes the text using custom stop-word lists and Loughran-McDonald-style positive/negative word dictionaries, and exports a structured Excel report.
 
-The script collects article URLs from `https://insights.blackcoffer.com/`, extracts
-only the article title and article body, saves each article as a text file named
-after its `URL_ID`, performs the text analysis described in `Text Analysis.docx`,
-and writes the final values to `Output Data Structure.xlsx` in the exact column
-order required by the assignment.
+> This repository contains the working pipeline code, input/output workbooks, extracted article text, and the dictionary/stop-word resources used by the analysis.
 
----
+## Features
 
-## 1. What is included
-
-| File / folder | Purpose |
-|---|---|
-| `solution.py` | The complete extraction + analysis program. |
-| `requirements.txt` | Python dependencies. |
-| `Input.xlsx` | Generated list of `URL_ID` / `URL` values. |
-| `articles/` | One text file per article, named `<URL_ID>.txt`. |
-| `Output Data Structure.xlsx` | Final analysis output in the required format. |
-| `README.md` | This documentation. |
-| `StopWords/`, `MasterDictionary/` | Supplied dictionaries, extracted automatically from the provided zip files if needed. |
-
-The analysis uses the supplied stop-word lists and sentiment dictionaries. It does
-not use an external sentiment API, so the result is fully reproducible.
+- **Automated article extraction** – Collects article URLs from a sitemap/index source (`crawl_urls.py`) and/or processes a provided `Input.xlsx` URL list.
+- **Clean text scraping** – Downloads each page and extracts only the article **title** and **main body** content, stripping navigation, headers/footers, scripts, ads, and sharing widgets.
+- **Resumable/idempotent runs** – Reuses existing `Input.xlsx` and existing `articles/<URL_ID>.txt` files; missing files are downloaded as needed.
+- **Custom + NLTK stopword filtering** – Uses the supplied stop-word lists in `StopWords/` for sentiment cleaning and NLTK English stopwords for the `WORD COUNT` metric.
+- **Lexicon-based sentiment scoring** – Computes positive/negative scores using the supplied `MasterDictionary/` word lists.
+- **Readability analysis** – Computes sentence length, complex-word ratio, syllable density, and Gunning Fog Index.
+- **Excel/CSV-friendly output** – Writes `Output Data Structure.xlsx` in the required column order with formatted numeric columns.
 
 ---
 
-## 2. Requirements
+## Project Structure
 
-- Python **3.10 or newer**
-- Internet access for the first extraction run
-- The following Python packages:
+```text
+.
+├── README.md
+├── requirements.txt
+├── .gitignore
+├── solution.py                     # Main end-to-end extraction + NLP analysis pipeline
+├── crawl_urls.py                   # URL collection utility (sitemap/REST/HTML fallback)
+├── Input.xlsx                      # Input URL list (URL_ID, URL)
+├── Output Data Structure.xlsx      # Final computed metrics
+├── articles/                       # Extracted article text files (<URL_ID>.txt)
+├── MasterDictionary/
+│   ├── positive-words.txt
+│   └── negative-words.txt
+├── StopWords/
+│   ├── StopWords_Auditor.txt
+│   ├── StopWords_Currencies.txt
+│   ├── StopWords_DatesandNumbers.txt
+│   ├── StopWords_Generic.txt
+│   ├── StopWords_GenericLong.txt
+│   ├── StopWords_Geographic.txt
+│   └── StopWords_Names.txt
+├── MasterDictionary-20261209T182129Z-1-001.zip   # Original supplied dictionary archive
+├── StopWords-20261209T182031Z-1-001.zip          # Original supplied stopwords archive
+├── Objective.docx                  # Source project brief (reference)
+└── Text Analysis.docx              # Source text-analysis definitions (reference)
+```
+
+---
+
+## Methodology & Formulas
+
+The analysis follows the text-analysis definitions implemented in `solution.py`.
+
+### 1. Text extraction & cleaning
+
+- Each page is parsed with `requests` + `BeautifulSoup`.
+- Only the article title and article body container are kept (site header/nav/footer/sidebar and non-content blocks are excluded).
+- Text is normalized (Unicode normalization, whitespace cleanup) before tokenization.
+- Sentence tokenization uses NLTK `punkt`/`punkt_tab` (with a regex fallback).
+- Word tokenization uses a regex tokenizer that preserves hyphenated words and contractions.
+
+### 2. Stopword and dictionary preparation
+
+- **Custom stopwords**: all files in `StopWords/` are loaded into a single lowercase stopword set.
+- **Positive/Negative dictionaries**: words are loaded from `MasterDictionary/positive-words.txt` and `MasterDictionary/negative-words.txt` (lowercased). Words present in the custom stopword set are excluded from sentiment dictionaries.
+- **NLTK English stopwords** are used when computing the cleaned `WORD COUNT` (per the implementation).
+
+### 3. Sentiment metrics
+
+Let:
+
+- `Positive Score (P)` = number of cleaned tokens found in the positive dictionary
+- `Negative Score (N)` = number of cleaned tokens found in the negative dictionary
+- `Total Cleaned Words` = number of tokens remaining after cleaning/token filtering used for sentiment/word-count calculations
+
+Formulas:
+
+- **Positive Score**: `P = count(tokens in positive dictionary)`
+- **Negative Score**: `N = count(tokens in negative dictionary)` (reported as a positive count)
+- **Polarity Score**: `Polarity Score = (P - N) / ((P + N) + 0.000001)`
+- **Subjectivity Score**: `Subjectivity Score = (P + N) / (Total Cleaned Words + 0.000001)`
+
+### 4. Readability metrics
+
+Let:
+
+- `W` = total word count used for readability calculations
+- `S` = number of sentences
+- `Complex Words (C)` = words with syllable count **> 2**
+
+Syllable counting rule (as implemented): count vowels (`a, e, i, o, u`) in the word; if the word ends with `es` or `ed`, subtract 1 from the syllable count (with a floor of 0). A word is **complex** when its syllable count is greater than 2.
+
+Formulas:
+
+- **Average Sentence Length (ASL)**: `ASL = W / S`
+- **Percentage of Complex Words (PCW)**: `PCW = C / W`
+- **Fog Index (Gunning Fog)**: `Fog Index = 0.4 * (ASL + PCW)`
+- **Average Number of Words Per Sentence**: `W / S` (same as ASL in this implementation)
+- **Complex Word Count**: `C`
+- **Word Count**: total cleaned words (after stopword/punctuation filtering as implemented)
+- **Syllable Per Word**: `Total Syllables / W`
+- **Personal Pronouns**: count of `I, we, my, ours, us` (case-insensitive) with exclusions for `US` (country abbreviation), `i.e.`, and roman-numeral/list markers like `i)`.
+- **Average Word Length**: `Sum of characters in cleaned words / W`
+
+---
+
+## Installation
+
+### Prerequisites
+
+- Python **3.9+** (3.10+ recommended)
+- Internet access for scraping (not required for offline analysis when `articles/` and `Input.xlsx` already exist)
+
+### Setup
 
 ```bash
+# create and activate a virtual environment (recommended)
+python -m venv .venv
+
+# Windows
+.venv\Scripts\activate
+
+# macOS/Linux
+# source .venv/bin/activate
+
+# install dependencies
 pip install -r requirements.txt
+
+# download NLTK tokenizer data used by the pipeline
+python -m nltk.downloader punkt punkt_tab stopwords
 ```
-
-If you prefer installing manually:
-
-```bash
-pip install requests beautifulsoup4 lxml openpyxl nltk
-```
-
-The script automatically downloads the small NLTK `punkt` / `punkt_tab`
-sentence-tokenizer models on first use. If those downloads are unavailable, the
-program falls back to a regex sentence splitter and still completes normally.
 
 ---
 
-## 3. How to run
+## Usage
 
-From the project folder:
+### Run the full pipeline (scrape + analyze)
 
 ```bash
 python solution.py
 ```
 
-That single command performs the full pipeline:
+This will:
 
-1. Reads the live sitemap if `Input.xlsx` is empty.
-2. Scrapes **600** article URLs (the assignment asks for 600 or more).
-3. Writes `Input.xlsx`.
-4. Extracts the article title + body into `articles/<URL_ID>.txt`.
-5. Computes every required variable.
-6. Writes `Output Data Structure.xlsx`.
+1. Load/validate the local dictionary and stopword resources.
+2. Read `Input.xlsx` (or collect URLs if configured to refresh).
+3. Download missing article text files into `articles/`.
+4. Compute all metrics.
+5. Write `Output Data Structure.xlsx`.
 
-This submission is already fully populated: `Input.xlsx` contains 600 URLs and
-`articles/` contains all 600 extracted text files. To reproduce the final
-workbook offline (no network needed):
+### Common options
 
 ```bash
-python solution.py --skip-scrape
-```
-
-To refresh everything from the live site:
-
-```bash
+# Rebuild Input.xlsx from the live sitemap/index and rescrape articles
 python solution.py --refresh-urls --rescrape
-```
 
-### Useful command-line options
-
-```bash
-# Use a different number of articles (for example 750)
-python solution.py --refresh-urls --limit 750
-
-# Faster or gentler network usage
-python solution.py --workers 6
-
-# Rebuild Input.xlsx from the live sitemap
-python solution.py --refresh-urls
-
-# Re-download all article text, then analyse again
-python solution.py --rescrape
-
-# Analyse existing article text files without using the network
+# Recompute metrics only using existing local article files (no network)
 python solution.py --skip-scrape
+
+# Limit number of URLs/articles processed
+python solution.py --limit 100
+
+# Adjust concurrency for downloads
+python solution.py --workers 8
 ```
 
-> **Important:** close `Input.xlsx` and `Output Data Structure.xlsx` in Excel
-> before running the script. Windows locks open workbooks and the save operation
-> will fail otherwise.
-
----
-
-## 4. Approach
-
-### 4.1 URL collection
-
-The site publishes its articles through Yoast SEO sitemaps:
-
-- `sitemap_index.xml`
-- `post-sitemap.xml`
-- `post-sitemap2.xml`
-
-The script reads the sitemap index, follows every post sitemap, removes duplicate
-URLs, keeps only `insights.blackcoffer.com` article URLs, and takes the first 600
-that can be scraped successfully. Failed pages are skipped and later URLs fill
-the gap, so the final workbook always contains the requested number of usable
-articles whenever the site is reachable.
-
-### 4.2 Article text extraction
-
-The site uses the tagDiv “Newspaper” WordPress theme. The article body lives in:
-
-```html
-<div class="td-post-content"> ... </div>
-```
-
-and the article heading lives in:
-
-```html
-<h1 class="entry-title"> ... </h1>
-```
-
-The scraper selects those containers directly. It does **not** take the whole
-page, so the website header, navigation, sidebar, footer, cookie banner, and
-other page furniture are excluded. Scripts, styles, iframes, forms, and common
-advertising/sharing/related-post blocks are also removed before the text is
-saved.
-
-Each output text file has this simple format:
-
-```text
-Article title
-
-Article body paragraph 1
-Article body paragraph 2
-...
-```
-
-### 4.3 Text cleaning
-
-- Text is normalized to UTF-8 and whitespace is cleaned.
-- All files inside `StopWords/` are loaded into one lowercase stop-word set.
-- Every line in the positive/negative dictionaries is lowercased, and dictionary
-  words that also appear in the stop-word lists are excluded, as required by
-  `Text Analysis.docx`.
-- Tokens are lowercased and stop words and punctuation are removed before the
-  word-based calculations.
-
-### 4.4 Analysis formulas
-
-Let:
-
-- `P` = positive score (count of cleaned tokens found in the positive dictionary)
-- `N` = negative score (count of cleaned tokens found in the negative dictionary)
-- `W` = word count (total cleaned tokens)
-- `S` = number of sentences (title + body)
-- `C` = complex word count (cleaned words with more than two syllables)
-- `SYL` = total syllables across cleaned words
-
-The script computes:
-
-| Variable | Formula / method |
-|---|---|
-| POSITIVE SCORE | Count of cleaned tokens in the positive dictionary. |
-| NEGATIVE SCORE | Count of cleaned tokens in the negative dictionary (reported as a positive number). |
-| POLARITY SCORE | `(P - N) / (P + N + 0.000001)` |
-| SUBJECTIVITY SCORE | `(P + N) / (W + 0.000001)` |
-| AVG SENTENCE LENGTH | `W / S` |
-| PERCENTAGE OF COMPLEX WORDS | `C / W` |
-| FOG INDEX | `0.4 * (AVG SENTENCE LENGTH + PERCENTAGE OF COMPLEX WORDS)` |
-| AVG NUMBER OF WORDS PER SENTENCE | `W / S` |
-| COMPLEX WORD COUNT | Number of cleaned words with more than two syllables. |
-| WORD COUNT | `W` |
-| SYLLABLE PER WORD | `SYL / W` |
-| PERSONAL PRONOUNS | Count of `I`, `we`, `my`, `ours`, `us`; the uppercase country abbreviation `US`, the abbreviation `i.e.`, and roman-numeral list markers such as `i)` are excluded. |
-| AVG WORD LENGTH | Sum of the characters in each cleaned word / `W` |
-
-Syllables are counted by counting the vowels `a, e, i, o, u` in a word. For words
-ending in `es` or `ed`, the final `e` is not counted, exactly as described in the
-assignment document. A word is “complex” when that syllable count is greater
-than 2.
-
-The title is included in the analysis (the assignment says the extracted article
-should contain the title and the article text), but the title is sentence-split
-separately so it cannot merge with the first paragraph and distort the sentence
-count.
-
-### 4.5 Output format
-
-`Output Data Structure.xlsx` contains exactly these columns, in this order:
-
-```text
-URL_ID
-URL
-POSITIVE SCORE
-NEGATIVE SCORE
-POLARITY SCORE
-SUBJECTIVITY SCORE
-AVG SENTENCE LENGTH
-PERCENTAGE OF COMPLEX WORDS
-FOG INDEX
-AVG NUMBER OF WORDS PER SENTENCE
-COMPLEX WORD COUNT
-WORD COUNT
-SYLLABLE PER WORD
-PERSONAL PRONOUNS
-AVG WORD LENGTH
-```
-
-Counts are written as integers, scores and averages as decimals, and the workbook
-has a styled header, frozen header row, auto-filter, and sensible column widths.
-
----
-
-## 5. Reliability notes
-
-- Requests are retried automatically for transient HTTP errors and rate limits.
-- One `requests.Session` is used per worker thread, because a single session is
-  not thread-safe.
-- A failed article never crashes the run: it is retried by the HTTP layer, and
-  later sitemap URLs are used to keep the requested article count.
-- The pipeline is idempotent. Re-running with an existing `Input.xlsx` reuses
-  those URLs and only downloads missing article files. Use `--rescrape` or
-  `--refresh-urls` when you intentionally want fresh data.
-- If an article text file is genuinely missing during analysis, the script logs
-  a warning and writes zero values for that row rather than producing a broken
-  workbook.
-
----
-
-## 6. Troubleshooting
-
-**`PermissionError: [Errno 13] Permission denied` while saving an Excel file**
-
-Close `Input.xlsx` / `Output Data Structure.xlsx` in Excel and run again.
-
-**`ModuleNotFoundError`**
-
-Install the dependencies:
+### Collect URLs only (optional utility)
 
 ```bash
-pip install -r requirements.txt
+python crawl_urls.py
 ```
 
-**NLTK download warning**
-
-The program falls back to regex sentence splitting, so the analysis still
-completes. If you want the NLTK models, run:
-
-```bash
-python -c "import nltk; nltk.download('punkt'); nltk.download('punkt_tab')"
-```
-
-**The site is temporarily unavailable**
-
-Run again later. Existing article files are reused, so only missing pages are
-downloaded on the next run.
+`crawl_urls.py` writes `Input.xlsx` with `URL_ID` and `URL` columns. The main analysis pipeline is `solution.py`.
 
 ---
 
-## 7. Submission checklist
+## Output
 
-- [x] `.py` file: `solution.py`
-- [x] Output in the required structure: `Output Data Structure.xlsx`
-- [x] Instructions / approach documentation: this `README.md`
-- [x] Dependencies: `requirements.txt`
-- [x] URL input: `Input.xlsx`
-- [x] Extracted article text: `articles/<URL_ID>.txt`
+The generated `Output Data Structure.xlsx` contains the following columns (in order):
+
+- `URL_ID`
+- `URL`
+- `POSITIVE SCORE`
+- `NEGATIVE SCORE`
+- `POLARITY SCORE`
+- `SUBJECTIVITY SCORE`
+- `AVG SENTENCE LENGTH`
+- `PERCENTAGE OF COMPLEX WORDS`
+- `FOG INDEX`
+- `AVG NUMBER OF WORDS PER SENTENCE`
+- `COMPLEX WORD COUNT`
+- `WORD COUNT`
+- `SYLLABLE PER WORD`
+- `PERSONAL PRONOUNS`
+- `AVG WORD LENGTH`
+
+---
+
+## Notes / Troubleshooting
+
+- **Excel file locked (Windows):** close `Input.xlsx` / `Output Data Structure.xlsx` before running the script.
+- **NLTK data missing:** run `python -m nltk.downloader punkt punkt_tab stopwords`.
+- **Partial scraping failures:** the pipeline logs warnings and continues; rerun to fill missing articles.
+- **Large runs take time:** network scraping and parsing can take several minutes depending on site speed and rate limits.
+
+---
+
+## License / Usage
+
+This repository is provided for educational and portfolio demonstration purposes. Review and comply with the target website's terms and robots policies before scraping.
